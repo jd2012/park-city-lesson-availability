@@ -35,7 +35,8 @@ jobs:
       - name: Prepare public site
         run: |
           mkdir -p _site
-          cp index.html data.json .nojekyll _site/
+          cp index.html faq.html data.json .nojekyll _site/
+          if [ -f report-guide.png ]; then cp report-guide.png _site/; fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
