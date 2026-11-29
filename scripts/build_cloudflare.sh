@@ -8,4 +8,5 @@ fi
 
 python3 scripts/import_csv.py
 mkdir -p dist
-cp index.html data.json dist/
+cp index.html faq.html data.json dist/
+if [ -f report-guide.png ]; then cp report-guide.png dist/; fi
