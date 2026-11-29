@@ -57,7 +57,7 @@ export function parseReport(text) {
       const monthDay = parts.slice(1).map(part => part.padStart(2, "0")).join("-");
       const year = +begin.slice(0, 4) + Number(monthDay < begin.slice(5));
       const day = dateKey(year, +parts[1], +parts[2]);
-      if (day < begin || day > end) throw new Error("A daily date is outside the report range.");
+      if (day < begin || day > end) throw new Error(`A daily date is outside the report range. Invalid date: ${day}. Expected range: ${begin} to ${end}.`);
       const count = value("day" + n);
       if (!/^\d+$/.test(count) || !Number.isSafeInteger(+count)) {
         throw new Error("Invalid " + discipline + " count for " + day + ".");
