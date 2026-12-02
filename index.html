@@ -17,11 +17,11 @@ dialog{width:min(560px,calc(100% - 28px));border:1px solid #cbd5e1;border-radius
 [hidden]{display:none!important}
 @media print{label[for=base],#base{display:none}}
 .header-help{display:flex;flex-direction:column;align-items:flex-end;gap:6px}.header-help button{padding:10px 16px;border:1px solid #cbd5e1;border-radius:10px;background:white;color:#172b41;font:inherit;font-weight:650;cursor:pointer}.header-help button:hover{background:#e7eef6}.header-help #feedStatus{font-size:12px}@media(max-width:700px){.header-help{align-items:flex-start}}@media print{.header-help button{display:none}}
-</style></head><body><main class="wrap"><header><div><h1>Private Lesson Availability</h1><p class="sub">Park City · Ski School · November 2026 – April 2027</p></div><div class="header-help"><button type="button" onclick="location.href='./faq.html'">Joe, Help Me!</button><div class="sub" id="feedStatus">Checking for updated availability…</div></div></header><div class="controls"><label for="base">Base</label><select id="base"><option value="canyons">Canyons Village</option><option value="mountain">Mountain Village</option></select><button id="prev" aria-label="Previous month">← Previous</button><select id="month" aria-label="Month"></select><button id="next" aria-label="Next month">Next →</button><label><input id="ski" type="checkbox" checked> Ski</label><label><input id="sb" type="checkbox" checked> Snowboard</label><button id="uploadCSV" type="button">Upload Canyons Village CSV</button><button onclick="window.print()">Print this month</button></div><p id="emptyCalendar" role="status" hidden></p><dialog id="uploadDialog" aria-labelledby="uploadTitle">
+</style></head><body><main class="wrap"><header><div><h1>Private Lesson Availability</h1><p class="sub">Park City · Ski School · November 2026 – April 2027</p></div><div class="header-help"><button type="button" onclick="location.href='./faq.html'">Joe, Help Me!</button><div class="sub" id="feedStatus">Checking for updated availability…</div></div></header><div class="controls"><label for="base">Base</label><select id="base"><option value="canyons">Canyons Village</option><option value="mountain">Mountain Village</option></select><button id="prev" aria-label="Previous month">← Previous</button><select id="month" aria-label="Month"></select><button id="next" aria-label="Next month">Next →</button><label><input id="ski" type="checkbox" checked> Ski</label><label><input id="sb" type="checkbox" checked> Snowboard</label><label><input id="halfDay" type="checkbox"> Half Day (3+ hrs)</label><label><input id="fullDay" type="checkbox" checked> Full Day (5+ hrs)</label><span id="durationNote" class="sub" role="status"></span><button id="uploadCSV" type="button">Upload Canyons Village CSV</button><button onclick="window.print()">Print this month</button></div><p id="emptyCalendar" role="status" hidden></p><dialog id="uploadDialog" aria-labelledby="uploadTitle">
   <form id="uploadForm">
     <h2 id="uploadTitle">Upload availability</h2>
     <p>Upload a Ski School Summary CSV containing aggregate availability counts.</p>
-    <label for="reportCSV">CSV file</label>
+    <label for="uploadDuration">Report minimum duration</label><select id="uploadDuration" required><option value="full">Full Day — 5 hours</option><option value="half">Half Day — 3 hours</option></select><p class="upload-help">Export a separate CSV using the matching minimum duration. The CSV does not identify the duration automatically.</p><label for="reportCSV">CSV file</label>
     <input id="reportCSV" type="file" accept=".csv,text/csv" required>
     <p id="uploadStatus" role="status"></p>
     <button id="submitCSV" type="submit">Publish availability</button>
@@ -104,9 +104,12 @@ el('neededReset').onclick=()=>{resetNeededRange(true);renderNeeded();};
 function showBase(){
   const key=el("base").value;
   const base=bases[key];
-  const payload=key==="canyons"?(feed||bundledCanyons):feed?.mountainVillage;
+  const village=key==="canyons"?(feed||bundledCanyons):feed?.mountainVillage;
+  const half=el("halfDay").checked;
+  const payload=half?village?.halfDay:village;
+  el("durationNote").textContent=half?(el("fullDay").checked?"Counting 3+ hours including full days; no double counting.":"Counting all availability of 3+ hours (includes 5+ hours)."):"Counting availability of 5+ hours.";
   const selectedMonth=months[index];
-  DATA=payload?.availability??{};
+  DATA=validReport(payload)?payload.availability:{};
   resetNeededRange();
   months.splice(0,months.length,...new Set(Object.keys(DATA).sort().map(date=>date.slice(0,7))));
   select.replaceChildren();
@@ -124,7 +127,7 @@ function showBase(){
   el("prev").disabled=empty;
   el("next").disabled=empty;
   el("emptyCalendar").hidden=!empty;
-  el("emptyCalendar").textContent=feed?"Upload a Mountain Village CSV to populate this calendar.":"Mountain Village availability is currently unavailable.";
+  el("emptyCalendar").textContent="No "+(half?"3-hour":"5-hour")+" report available for "+base.label+". Upload the matching CSV to populate this calendar.";
   document.querySelector("header .sub").textContent="Park City · Ski School · "+base.label;
   document.querySelector(".last-updated").hidden=empty;
   if(!empty){
@@ -153,7 +156,9 @@ async function syncCalendarData(){
     const payload=await response.json();
     if(!validReport(payload))throw new Error("Invalid Canyons Village data");
     feed=payload;
-    if(!validReport(feed.mountainVillage))delete feed.mountainVillage;
+    if(feed.halfDay&&!validReport(feed.halfDay))delete feed.halfDay;
+    if(feed.mountainVillage?.halfDay&&!validReport(feed.mountainVillage.halfDay))delete feed.mountainVillage.halfDay;
+    if(!validReport(feed.mountainVillage)&&!validReport(feed.mountainVillage?.halfDay))delete feed.mountainVillage;
   } catch(error) {
     console.warn("Availability data update was unavailable:",error);
   }
@@ -161,9 +166,11 @@ async function syncCalendarData(){
 }
 
 el("base").onchange=showBase;
+for(const id of ["halfDay","fullDay"]){el(id).onchange=()=>{if(!el("halfDay").checked&&!el("fullDay").checked)el(id==="halfDay"?"fullDay":"halfDay").checked=true;showBase();};}
 el("uploadCSV").onclick=()=>{
   uploadBase=el("base").value;
   el("uploadForm").reset();
+  el("uploadDuration").value=el("halfDay").checked?"half":"full";
   el("uploadStatus").textContent="";
   el("uploadTitle").textContent="Upload "+bases[uploadBase].label+" availability";
   el("uploadDialog").showModal();
@@ -176,15 +183,16 @@ el("uploadForm").onsubmit=async event=>{
   event.preventDefault();
   const file=el("reportCSV").files[0];
   const status=el("uploadStatus");
+  const duration=el("uploadDuration").value;
   if(!file)return;
   if(file.size>5*1024*1024){
     status.textContent="CSV exceeds the 5 MB limit.";
     return;
   }
-  for(const id of ["submitCSV","cancelCSV","reportCSV"])el(id).disabled=true;
+  for(const id of ["submitCSV","cancelCSV","reportCSV","uploadDuration"])el(id).disabled=true;
   status.textContent="Validating and publishing…";
   try {
-    const publish=confirmed=>fetch("./api/availability?base="+uploadBase+(confirmed?"&confirmEarlyEnd=1":""),{
+    const publish=confirmed=>fetch("./api/availability?base="+uploadBase+"&duration="+duration+(confirmed?"&confirmEarlyEnd=1":""),{
       method:"POST",headers:{"Content-Type":"text/csv"},body:file
     });
     let response=await publish(false);
@@ -201,19 +209,16 @@ el("uploadForm").onsubmit=async event=>{
     if(!response.ok||!validReport(result?.report)){
       throw new Error(result?.error||"The upload handler is unavailable.");
     }
-    if(feed){
-      if(uploadBase==="canyons")Object.assign(feed,result.report);
-      else feed.mountainVillage=result.report;
-      showBase();
-    }else{
-      await syncCalendarData();
-    }
+    if(result.duration!==duration && duration==="half")throw new Error("The server does not yet support half-day reports.");
+    el("halfDay").checked=duration==="half";
+    el("fullDay").checked=duration==="full";
+    await syncCalendarData();
     el("uploadDialog").close();
     el("feedStatus").textContent=bases[uploadBase].label+" availability published";
   } catch(error) {
     status.textContent=error.message;
   } finally {
-    for(const id of ["submitCSV","cancelCSV","reportCSV"])el(id).disabled=false;
+    for(const id of ["submitCSV","cancelCSV","reportCSV","uploadDuration"])el(id).disabled=false;
   }
 };
 showBase();
