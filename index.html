@@ -43,11 +43,16 @@ function render(){if(!months.length)return;select.value=index;el('prev').disable
 for(let i=0;i<first;i++){let div=document.createElement('div');div.className='empty';cal.appendChild(div)}for(let i=1;i<=days;i++){let key=`${y}-${String(m).padStart(2,'0')}-${String(i).padStart(2,'0')}`,a=DATA[key],day=new Date(y,m-1,i).getDay(),div=document.createElement('article');div.className='day'+(day===0||day===6?' weekend':'');let h=`<div class="date">${i}</div>`;if(a){totalS+=a.ski;totalB+=a.snowboard;if(el('ski').checked)h+=`<div class="value ski">SKI <b class="${a.ski===0?'zero':''}">${a.ski}</b></div>`;if(el('sb').checked)h+=`<div class="value snowboard">SB <b class="${a.snowboard===0?'zero':''}">${a.snowboard}</b></div>`}else h+='<div class="notavailable">—</div>';div.innerHTML=h;cal.appendChild(div)}el('stats').innerHTML=`<span>Monthly reported ski availability: <b>${totalS}</b></span><span>Snowboard: <b>${totalB}</b></span>`;renderNeeded()}
 el('prev').onclick=()=>{index=Math.max(0,index-1);render()};el('next').onclick=()=>{index=Math.min(months.length-1,index+1);render()};select.onchange=()=>{index=+select.value;render()};el('ski').onchange=render;el('sb').onchange=render;
 
-function resetNeededRange(){
+function resetNeededRange(fullReport=false){
   const dates=Object.keys(DATA).sort();
-  for(const id of ['neededStart','neededEnd']){const input=el(id);input.min=dates[0]||'';input.max=dates.at(-1)||'';}
-  el('neededStart').value=dates[0]||'';
-  el('neededEnd').value=dates.at(-1)||'';
+  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Denver',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const part=type=>today.find(p=>p.type===type).value;
+  const todayKey=part('year')+'-'+part('month')+'-'+part('day');
+  const first=dates[0]||'',last=dates.at(-1)||'';
+  const start=fullReport?first:(first&&first>todayKey?first:todayKey);
+  for(const id of ['neededStart','neededEnd']){const input=el(id);input.min=first;input.max=last&&last<start?start:last;}
+  el('neededStart').value=first?start:'';
+  el('neededEnd').value=last&&last<start?start:last;
 }
 function renderNeeded(){
   const start=el('neededStart').value,end=el('neededEnd').value;
@@ -78,7 +83,7 @@ el('skiThreshold').addEventListener('input',renderNeeded);
 el('sbThreshold').addEventListener('input',renderNeeded);
 el('neededStart').addEventListener('change',renderNeeded);
 el('neededEnd').addEventListener('change',renderNeeded);
-el('neededReset').onclick=()=>{resetNeededRange();renderNeeded();};
+el('neededReset').onclick=()=>{resetNeededRange(true);renderNeeded();};
 
 function showBase(){
   const key=el("base").value;
