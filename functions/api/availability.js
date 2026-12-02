@@ -95,7 +95,7 @@ export async function onRequestGet({request, env}) {
   for (const {base, report} of results) {
     const payload = JSON.parse(report);
     if (base === "canyons") Object.assign(data, payload);
-    if (base === "mountain") data.mountainVillage = payload;
+    if (base === "mountain") data.mountainVillage = {...data.mountainVillage, ...payload};
   }
   return json(data);
 }
@@ -103,6 +103,8 @@ export async function onRequestGet({request, env}) {
 export async function onRequestPost({request, env}) {
   const url = new URL(request.url);
   const base = url.searchParams.get("base");
+  const duration = url.searchParams.get("duration") ?? "full";
+  if (!["half", "full"].includes(duration)) return json({error: "Select a report duration."}, 400);
   if (request.headers.get("Origin") !== url.origin) return json({error: "Open the calendar to upload."}, 403);
   if (!["canyons", "mountain"].includes(base)) return json({error: "Select a village."}, 400);
   if (!/^text\/csv(?:;|$)/i.test(request.headers.get("Content-Type") ?? "")) {
@@ -134,11 +136,12 @@ export async function onRequestPost({request, env}) {
   }
   const lastDate = Object.keys(availability).sort().at(-1);
   if (lastDate < range.end && url.searchParams.get("confirmEarlyEnd") !== "1") {
-    return json({confirmationRequired: true, lastDate, expectedEnd: range.end, error: `The last CSV date (${lastDate}) is before the report end date (${range.end}). Publishing will replace this village's availability with the uploaded dates only.`}, 409);
+    return json({confirmationRequired: true, lastDate, expectedEnd: range.end, error: `The last CSV date (${lastDate}) is before the report end date (${range.end}). Publishing will replace this village's selected duration report with the uploaded dates only.`}, 409);
   }
   const report = {updatedAt: new Date().toISOString(), source: "Site CSV upload", availability};
+  const stored = duration === "half" ? {halfDay: report} : report;
   await env.AVAILABILITY_DB.prepare(
-    "INSERT INTO availability_reports (base, report) VALUES (?, ?) ON CONFLICT(base) DO UPDATE SET report = excluded.report"
-  ).bind(base, JSON.stringify(report)).run();
-  return json({report});
+    "INSERT INTO availability_reports (base, report) VALUES (?, ?) ON CONFLICT(base) DO UPDATE SET report = CASE WHEN json_type(excluded.report, '$.halfDay') IS NOT NULL THEN json_set(availability_reports.report, '$.halfDay', json_extract(excluded.report, '$.halfDay')) ELSE json_set(availability_reports.report, '$.availability', json_extract(excluded.report, '$.availability'), '$.updatedAt', json_extract(excluded.report, '$.updatedAt'), '$.source', json_extract(excluded.report, '$.source')) END"
+  ).bind(base, JSON.stringify(stored)).run();
+  return json({report, duration});
 }
