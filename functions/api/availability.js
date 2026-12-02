@@ -35,7 +35,7 @@ function reportDate(value) {
   return dateKey(+match[3], MONTHS.indexOf(match[1]) + 1, +match[2]);
 }
 
-export function parseReport(text) {
+export function parseReport(text, range = {}) {
   const records = rows(text.replace(/^\uFEFF/, ""));
   const header = records.next().value ?? [];
   const columns = new Map(header.map((name, i) => [name, i]));
@@ -49,6 +49,10 @@ export function parseReport(text) {
     if (!discipline) continue;
     const begin = reportDate(value("begindate"));
     const end = reportDate(value("enddate"));
+    if (begin > end) throw new Error("Invalid report date range.");
+    if (range.begin && (range.begin !== begin || range.end !== end)) throw new Error("Inconsistent report date range.");
+    range.begin = begin;
+    range.end = end;
     for (let n = 1; n <= 25; n++) {
       const raw = value("date" + n);
       if (!raw) continue;
@@ -111,6 +115,7 @@ export async function onRequestPost({request, env}) {
   let bytes = 0;
   let csv = "";
   let availability;
+  const range = {};
   try {
     for (;;) {
       const {done, value} = await reader.read();
@@ -122,10 +127,14 @@ export async function onRequestPost({request, env}) {
       }
       csv += decoder.decode(value, {stream: true});
     }
-    availability = parseReport(csv + decoder.decode());
+    availability = parseReport(csv + decoder.decode(), range);
   } catch (error) {
     await reader.cancel().catch(() => {});
     return json({error: error instanceof TypeError ? "Choose a UTF-8 CSV file." : error.message}, 400);
+  }
+  const lastDate = Object.keys(availability).sort().at(-1);
+  if (lastDate < range.end && url.searchParams.get("confirmEarlyEnd") !== "1") {
+    return json({confirmationRequired: true, lastDate, expectedEnd: range.end, error: `The last CSV date (${lastDate}) is before the report end date (${range.end}). Publishing will replace this village's availability with the uploaded dates only.`}, 409);
   }
   const report = {updatedAt: new Date().toISOString(), source: "Site CSV upload", availability};
   await env.AVAILABILITY_DB.prepare(
