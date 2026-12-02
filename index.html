@@ -168,10 +168,20 @@ el("uploadForm").onsubmit=async event=>{
   for(const id of ["submitCSV","cancelCSV","reportCSV"])el(id).disabled=true;
   status.textContent="Validating and publishing…";
   try {
-    const response=await fetch("./api/availability?base="+uploadBase,{
+    const publish=confirmed=>fetch("./api/availability?base="+uploadBase+(confirmed?"&confirmEarlyEnd=1":""),{
       method:"POST",headers:{"Content-Type":"text/csv"},body:file
     });
-    const result=await response.json().catch(()=>null);
+    let response=await publish(false);
+    let result=await response.json().catch(()=>null);
+    if(response.status===409&&result?.confirmationRequired){
+      if(!window.confirm(result.error+"\n\nDo you want to publish anyway?")){
+        status.textContent="Upload canceled. Existing availability was not changed.";
+        return;
+      }
+      status.textContent="Publishing confirmed date range…";
+      response=await publish(true);
+      result=await response.json().catch(()=>null);
+    }
     if(!response.ok||!validReport(result?.report)){
       throw new Error(result?.error||"The upload handler is unavailable.");
     }
